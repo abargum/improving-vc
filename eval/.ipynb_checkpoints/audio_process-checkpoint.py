@@ -1,0 +1,188 @@
+"""
+Audio processing utilities for voice conversion evaluation.
+"""
+
+import os
+import numpy as np
+import librosa
+import torch
+from scipy.io import wavfile
+from pathlib import Path
+from tqdm import tqdm
+import torchaudio
+import traceback
+from audiotools import AudioSignal
+from audiotools import transforms as tfm
+from torchaudio.functional import resample
+from torchfcpe import spawn_bundled_infer_model
+
+pitch_model = spawn_bundled_infer_model(device="cuda")
+
+def extract_utterance_fcpe(y, sr: int, frame_len_samples: int):
+    f0_target_length=(y.shape[-1] // frame_len_samples)
+    f0 = pitch_model.infer(y.unsqueeze(-1),
+                         sr=sr,
+                         decoder_mode='local_argmax',
+                         threshold=0.006,
+                         f0_min=50,
+                         f0_max=1050,
+                         interp_uv=False,
+                         output_interp_target_length=f0_target_length)
+    return f0
+
+def get_f0_fcpe(x, fs: int, win_length: int):
+    f0 = extract_utterance_fcpe(x, fs, win_length)
+    return f0
+
+def extract_f0_mean_std(audio: torch.Tensor):
+    f0s = get_f0_fcpe(audio, 16000, 256)
+    f0s = f0s[~torch.isnan(f0s)]
+    f0s = f0s[f0s > 0]
+    f0s_mean = torch.mean(f0s)
+    f0s_std = torch.std(f0s)
+    f0s_med = torch.median(f0s)
+    return f0s_mean, f0s_std, f0s_med
+
+
+def adjust_audio_length(y, sr, min_power=14, mode="truncate"):
+    current_length = len(y)
+    min_length = 2 ** min_power
+    target_length = 2 ** int(np.ceil(np.log2(current_length))) 
+    lower_power = 2 ** int(np.floor(np.log2(current_length)))
+
+    if mode == "truncate":
+        target_length = max(lower_power, min_length)
+        y_adj = y[:target_length]
+    elif mode == "pad":
+        target_length = max(target_length, min_length)
+        y_adj = np.pad(y, (0, target_length - current_length), mode='constant')
+    else:
+        raise ValueError("Invalid mode. Choose 'truncate' or 'pad'.")
+    
+    return y_adj
+
+def find_audio_files(input_folder):
+    if not os.path.exists(input_folder):
+        raise FileNotFoundError(f"Input audio folder not found: {input_folder}")
+    
+    audio_files = []
+    audio_extensions = ('.wav', '.mp3', '.flac', '.ogg', '.aiff')
+    
+    for root, _, files in os.walk(input_folder):
+        for file in files:
+            if file.lower().endswith(audio_extensions):
+                audio_files.append(os.path.join(root, file))
+    
+    if not audio_files:
+        raise ValueError(f"No audio files found in {input_folder}")
+    
+    return audio_files
+
+def process_single_audio_file(audio_path, target, embeddings, means, stds, medians, 
+                            input_folder, processed_folder,
+                            generator, device, min_power=14, mode="pad"):
+    try:        
+        rel_path = os.path.relpath(audio_path, input_folder)                
+        processed_audio_path = os.path.join(processed_folder, target, rel_path)
+        processed_audio_path_wer = os.path.join(processed_folder + "_wer", target, rel_path)
+        
+        os.makedirs(os.path.dirname(processed_audio_path), exist_ok=True)
+        os.makedirs(os.path.dirname(processed_audio_path_wer), exist_ok=True)
+        
+        y, sr = librosa.load(audio_path, sr=16000)
+        y = librosa.util.normalize(y, axis=-1)
+        
+        if len(y) == 0:
+            print(f"Warning: Empty audio file {audio_path}, skipping...")
+            return
+
+        transform = tfm.Compose(
+            tfm.VolumeNorm(),
+            tfm.RescaleAudio(),
+        )
+        
+        y_adj = adjust_audio_length(y, sr, min_power=min_power, mode=mode)
+        
+        audio_tensor = torch.tensor(y_adj).unsqueeze(0).to(device)
+        zeros = torch.zeros(1, 6000).to(device)
+        audio_tensor_zeros = torch.cat((zeros, audio_tensor), dim=-1)
+
+        target_path = "audio/targets/" + target + "/" + target + "_004.wav"
+        target, sr = librosa.load(target_path, sr=16000)
+        target_tensor = torch.tensor(target[16000:48768]).unsqueeze(0).to(device)
+        
+        target_signal = AudioSignal(target_tensor, 16000)
+        kwargs = transform.instantiate(state=0, signal=target_signal)
+        output_signal = transform(target_signal.clone().to('cpu'), **kwargs)
+        transformed_tensor = output_signal.audio_data 
+        transformed_tensor = transformed_tensor.to(device)
+
+        input_signal = AudioSignal(audio_tensor, 16000)
+        kwargs = transform.instantiate(state=0, signal=input_signal)
+        output_in_signal = transform(input_signal.clone().to('cpu'), **kwargs)
+        transformed_in_tensor = output_in_signal.audio_data 
+        transformed_in_tensor = transformed_in_tensor.to(device)
+
+        input_signal_zeros = AudioSignal(audio_tensor_zeros, 16000)
+        kwargs = transform.instantiate(state=0, signal=input_signal_zeros)
+        output_in_signal_zeros = transform(input_signal_zeros.clone().to('cpu'), **kwargs)
+        transformed_in_tensor_zeros = output_in_signal_zeros.audio_data 
+        transformed_in_tensor_zeros = transformed_in_tensor_zeros.to(device)
+        
+        with torch.no_grad():
+            processed = generator(transformed_in_tensor.to('cpu'), transformed_tensor.to('cpu'), embeddings.to('cpu'), medians)
+            processed_zeros = generator(transformed_in_tensor_zeros.to('cpu'), transformed_tensor.to('cpu'), embeddings.to('cpu'), medians)
+
+        processed_np = processed.squeeze().cpu().numpy()
+        processed_np = librosa.util.normalize(processed_np, axis=-1)
+        processed_audio_path = processed_audio_path.replace(".flac", ".wav")
+        wavfile.write(processed_audio_path, 16000, processed_np.astype(np.float32))
+
+        processed_np_zeros = processed_zeros.squeeze().cpu().numpy()
+        processed_np_zeros = librosa.util.normalize(processed_np_zeros, axis=-1)
+        processed_audio_path_wer = processed_audio_path_wer.replace(".flac", ".wav")
+        wavfile.write(processed_audio_path_wer, 16000, processed_np_zeros.astype(np.float32))
+        
+        return rel_path
+        
+    except Exception as e:
+        print(f"Error processing {audio_path}: {str(e)}")
+        traceback.print_exc()
+        return None
+
+def process_audio_files(generator, targets, embeddings, means, stds, medians,
+                       input_folder, processed_folder, device,
+                       min_power=14, mode="pad"):
+    
+    # Create main output directories
+    os.makedirs(processed_folder, exist_ok=True)
+    
+    # Find all audio files
+    audio_files = find_audio_files(input_folder)
+    print(f"Found {len(audio_files)} audio files to process")
+    
+    # Process each audio file for each target speaker
+    total_processed = 0
+    for audio_path in tqdm(audio_files, desc="Processing audio files"):
+        for i, target in enumerate(targets):
+            result = process_single_audio_file(
+                audio_path=audio_path,
+                target=target,
+                embeddings=embeddings[i],
+                means=means[i],
+                stds=stds[i],
+                medians=medians[i],
+                input_folder=input_folder,
+                processed_folder=processed_folder,
+                generator=generator,
+                device=device,
+                min_power=min_power,
+                mode=mode
+            )
+            
+            if result:
+                total_processed += 1
+                if total_processed % 10 == 0:  # Print progress every 10 files
+                    print(f"Processed: {result}")
+    
+    print(f"Processing complete. Successfully processed {total_processed} file-speaker pairs.")
