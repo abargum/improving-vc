@@ -21,7 +21,7 @@ def setup_argument_parser():
                        help='Path to the input audio folder')
     parser.add_argument('--processed_audio_folder', type=str, default="audio/processed",  
                        help='Path to the processed audio folder')
-    parser.add_argument('--target_speaker_folder', type=str, default="audio/targets",  
+    parser.add_argument('--target_speaker_folder', type=str, default="audio/VCTK-Corpus/wav48",  
                        help='Path to the target audio folder')
     parser.add_argument('--device', type=str, default="cuda", 
                        help='Device to run the model on (cuda or cpu)')
@@ -58,7 +58,7 @@ def main():
     
     # Load model
     print("Loading voice model...")
-    generator = torch.load("model.ts")
+    generator = torch.load("model.ts", weights_only=False)
     generator.to('cpu')
     
     # Get speaker embeddings
@@ -79,6 +79,7 @@ def main():
         medians=speaker_medians, 
         input_folder=args.input_audio_folder,
         processed_folder=args.processed_audio_folder,
+        target_audio_folder=args.target_speaker_folder,
         device=args.device
     )
 

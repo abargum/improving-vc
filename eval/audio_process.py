@@ -80,7 +80,7 @@ def find_audio_files(input_folder):
 
 def process_single_audio_file(audio_path, target, embeddings, means, stds, medians, 
                             input_folder, processed_folder,
-                            generator, device, min_power=14, mode="pad"):
+                            generator, target_audio_folder, device, min_power=14, mode="pad"):
     try:        
         rel_path = os.path.relpath(audio_path, input_folder)                
         processed_audio_path = os.path.join(processed_folder, target, rel_path)
@@ -107,7 +107,7 @@ def process_single_audio_file(audio_path, target, embeddings, means, stds, media
         zeros = torch.zeros(1, 6000).to(device)
         audio_tensor_zeros = torch.cat((zeros, audio_tensor), dim=-1)
 
-        target_path = "audio/targets/" + target + "/" + target + "_004.wav"
+        target_path = target_audio_folder + "/" + target + "/" + target + "_004.wav"
         target, sr = librosa.load(target_path, sr=16000)
         target_tensor = torch.tensor(target[16000:48768]).unsqueeze(0).to(device)
         
@@ -151,7 +151,7 @@ def process_single_audio_file(audio_path, target, embeddings, means, stds, media
         return None
 
 def process_audio_files(generator, targets, embeddings, means, stds, medians,
-                       input_folder, processed_folder, device,
+                       input_folder, processed_folder, target_audio_folder, device,
                        min_power=14, mode="pad"):
     
     # Create main output directories
@@ -175,6 +175,7 @@ def process_audio_files(generator, targets, embeddings, means, stds, medians,
                 input_folder=input_folder,
                 processed_folder=processed_folder,
                 generator=generator,
+                target_audio_folder=target_audio_folder,
                 device=device,
                 min_power=min_power,
                 mode=mode

@@ -27,11 +27,12 @@ bash ./download_datasets.sh
 ## Reproduce Results
 
 One can create metrics from the included subset of the test-set used in the paper ([input audio folder](audio/input-audio/)).
+Change the arguments to match your desired input and target audio folders as well as targets to convert to.
 ```bash
-python eval/metrics.py
+python eval/metrics.py --target_speaker_folder audio/VCTK-Corpus/wav48 --device cpu
 ```
 
 ## Demonstration
 
-To render audio and test the model please see the ([demo notebook](demo.ipynb)).
+To render audio and test the model please see the [demo notebook](demo.ipynb).
 
