@@ -9,8 +9,8 @@ Due to ethical considerations we do not open source training nor model code. Rat
 It is recommended to use **Python 3.9**:
 
 ```bash
-conda create -n heka-vc python=3.9
-conda activate heka-vc
+conda create -n l-rt-vc python=3.9
+conda activate l-rt-vc
 ```
 
 ### 2. Install Dependencies
