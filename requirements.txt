@@ -1,0 +1,11 @@
+descript-audio-codec
+torch==2.5.1
+torchaudio==2.5.1
+torch-pitch-shift
+torchfcpe
+mpl-tools
+julius
+wandb
+gin-config
+cached-conv
+transformers
