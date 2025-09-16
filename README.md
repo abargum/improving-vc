@@ -1,4 +1,4 @@
-# Lightweight RT Voice Coversion with Improved Speaker Matching
+# Lightweight Real-Time Voice Coversion with Improved Speaker Matching
 
 This repository contains the accompanying code for the paper: A Lightweight Real-Time Voice Conversion Framework with Improved Speaker Matching.
 Due to ethical considerations we do not open source training nor model code. Rather we provide a Torchscript export, a conversion demonstration script and evaluation scripts for reproducibility.
