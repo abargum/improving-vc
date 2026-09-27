@@ -1,6 +1,6 @@
-# Lightweight Real-Time Voice Coversion with Improved Speaker Matching
+# Improving Model Expressivity and Speaker Matching in Low-Latency Voice Conversion
 
-This repository contains the accompanying code for the paper: A Lightweight Real-Time Voice Conversion Framework with Improved Speaker Matching.
+This repository contains the accompanying code for the paper: Improving Model Expressivity and Speaker Matching in Low-Latency Voice Conversion.
 Due to ethical considerations we do not open source training nor model code. Rather we provide a Torchscript export, a conversion demonstration script and evaluation scripts for reproducibility.
 
 ## Setup Instructions
